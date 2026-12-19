@@ -3,7 +3,7 @@ import json
 import os
 import threading
 import urllib.request
-
+from decimal import Decimal, ROUND_HALF_UP
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -105,11 +105,11 @@ def tidy(n):
     return n
 
 
-def compute_total(items):
+def compute_total(items, coupon=None):
     """Returns (total, error_message)."""
     if not isinstance(items, list):
         return None, "items must be a list"
-    total = 0
+    subtotal = 0
     for i, it in enumerate(items):
         if not isinstance(it, dict):
             return None, f"item {i} must be an object"
@@ -123,11 +123,16 @@ def compute_total(items):
             return None, f"item {i}: price must be a number >= 0"
         if it.get("sku") == "straw":
             price = 0
-        total += price * int(qty)
-    if len(items) > 0:
-        total += 5
-    return tidy(total), None
+        subtotal += price * int(qty)
 
+    if len(items) == 0:
+        return 0, None
+
+    if isinstance(coupon, str) and coupon == "ROE76":
+        discounted = Decimal(str(subtotal)) * Decimal("0.9")
+        subtotal = int(discounted.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+    return tidy(subtotal + 5), None
 
 async def read_json(request):
     try:
@@ -151,12 +156,12 @@ def root():
 async def total_route(request: Request):
     if not authed(request):
         return unauthorized()
-    body, err = await read_json(request)
+    total, err = compute_total(body["items"], body.get("coupon"))
     if err:
         return bad(err)
     if not isinstance(body, dict) or "items" not in body:
         return bad("items is required")
-    total, err = compute_total(body["items"])
+    total, err = compute_total(body["items"], body.get("coupon"))
     if err:
         return bad(err)
     return {"total": total}
