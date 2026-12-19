@@ -1,6 +1,11 @@
+import hmac
+import os
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
+
+API_KEY = os.environ.get("API_KEY", "key-9fe32c327194ccbabcb9")
 
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"],
@@ -22,6 +27,10 @@ def is_number(x):
 
 @app.post("/total")
 async def total(request: Request):
+    key = request.headers.get("x-api-key", "")
+    if not hmac.compare_digest(key.encode(), API_KEY.encode()):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+
     try:
         body = await request.json()
     except Exception:
