@@ -1,4 +1,5 @@
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI()
@@ -13,33 +14,47 @@ def verify():
 def root():
     return {"status": "ok"}
 
-def num(x):
-    try:
-        return float(x)
-    except (TypeError, ValueError):
-        return 0.0
+def bad(msg):
+    return JSONResponse({"error": msg}, status_code=400)
+
+def is_number(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
 
 @app.post("/total")
 async def total(request: Request):
     try:
         body = await request.json()
     except Exception:
-        body = {}
-    items = body.get("items") if isinstance(body, dict) else None
-    if not isinstance(items, list):
-        items = []
+        return bad("body must be valid JSON")
 
-    total = 0.0
-    for it in items:
+    if not isinstance(body, dict) or "items" not in body:
+        return bad("items is required")
+    items = body["items"]
+    if not isinstance(items, list):
+        return bad("items must be a list")
+
+    total = 0
+    for i, it in enumerate(items):
         if not isinstance(it, dict):
-            continue
-        price = 0.0 if it.get("sku") == "straw" else num(it.get("price"))
-        qty = num(it.get("qty"))
-        total += price * qty
+            return bad(f"item {i} must be an object")
+
+        qty = it.get("qty")
+        if not is_number(qty) or qty != int(qty) or qty < 1:
+            return bad(f"item {i}: qty must be a whole number >= 1")
+
+        price = it.get("price")
+        if price is None and it.get("sku") == "straw":
+            price = 0
+        if not is_number(price) or price < 0:
+            return bad(f"item {i}: price must be a number >= 0")
+
+        if it.get("sku") == "straw":
+            price = 0
+        total += price * int(qty)
 
     if len(items) > 0:
         total += 5
 
-    if total == int(total):
+    if isinstance(total, float) and total == int(total):
         total = int(total)
     return {"total": total}
